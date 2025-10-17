@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Quick Maths with Add Breaks</title>
+    <style>
+        body { 
+            margin: 0; 
+            overflow: hidden; 
+            background-color: #f0f0f0; 
+            display: flex; 
+            flex-direction: column; /* Allows canvas and input to stack */
+            justify-content: center; 
+            align-items: center; 
+            height: 100vh; 
+            font-family: sans-serif; 
+        }
+        canvas { 
+            border: 2px solid #333; 
+            background-color: white; 
+            position: relative; /* Needed to position the input field inside the canvas space */
+            margin-bottom: -4px; /* Fix gap between canvas and body */
+        }
+        
+        /* New styling for the actual HTML input box */
+        #answerInput {
+            position: absolute;
+            top: 50%; /* Center vertically within the canvas area */
+            left: 50%; /* Center horizontally within the canvas area */
+            transform: translate(-50%, 0%); /* Adjust for input size */
+            margin-top: 50px; /* Offset to place it where the canvas input was */
+            
+            width: 90px;
+            height: 50px;
+            padding: 0;
+            
+            font-size: 36px;
+            text-align: center;
+            border: 3px solid #666;
+            border-radius: 8px;
+            outline: none;
+            z-index: 10; /* Ensure it is above the canvas */
+        }
+    </style>
+</head>
+<body>
+    <canvas id="mathsCanvas" width="600" height="400"></canvas>
+    <input type="number" id="answerInput" maxlength="3" autofocus>
+    
+    <script>
+        // Use Zubi Codes for clarity
+        const ZUBI_MATHS = 30; // Maths
+        const ZUBI_PLAYTIME = 47; // Playtime
+        const ZUBI_COUNT = 78; // Count
+        const ZUBI_GO = 50; // Go
+        const ZUBI_STOP = 40; // Stop
+        const ZUBI_NUMBER = 48; // Number
+        const ZUBI_ARE = 5; // Are
+        const ZUBI_WE = 82; // We
+        const ZUBI_WOW = 43; // Wow
+        const ZUBI_TIMER = 99; // Timer
+        const ZUBI_CAN = 81; // Can
+        const ZUBI_DO = 83; // Do
+        const ZUBI_KNOW = 97; // Know
+        const ZUBI_TRIANGLES = 98; // Triangles
+        const ZUBI_THAT = 84; // That
+
+        const canvas = document.getElementById('mathsCanvas');
+        const ctx = canvas.getContext('2d');
+        const answerInput = document.getElementById('answerInput');
+
+        let score = 0;
+        let lives = 3;
+        let correctAnswersSinceBreak = 0;
+        const BREAK_INTERVAL = 5; // Show an ADD_BREAK every 5 correct answers
+
+        let currentProblem = {};
+        let isProblemActive = false;
+        let message = ZUBI_MATHS + " " + ZUBI_PLAYTIME + "!";
+        let gameState = 'START'; // 'START', 'PLAYING', 'ADD_BREAK', 'GAME_OVER'
+
+        // Constants for the on-screen button
+        const buttonWidth = 150;
+        const buttonHeight = 40;
+        const buttonX = canvas.width / 2;
+        const buttonY = canvas.height - 80;
+
+
+        // --- Game Setup Functions ---
+
+        function generateProblem() {
+            const num1 = Math.floor(Math.random() * 10) + 1; // 1 to 10
+            const num2 = Math.floor(Math.random() * 10) + 1; // 1 to 10
+            currentProblem = {
+                num1: num1,
+                num2: num2,
+                answer: num1 + num2,
+                timeLimit: 5000, // 5 seconds
+                startTime: Date.now()
+            };
+            isProblemActive = true;
+            answerInput.value = ""; // Clear the input field
+            answerInput.focus();     // Automatically focus for immediate typing
+            answerInput.style.display = 'block'; // Make sure input is visible
+        }
+        
+        // Refactored function to start or restart the game
+        function startGame() {
+            gameState = 'PLAYING';
+            score = 0;
+            lives = 3;
+            correctAnswersSinceBreak = 0;
+            message = ZUBI_ARE + " " + ZUBI_WE + " " + ZUBI_COUNT + " " + ZUBI_NUMBER + "!";
+            generateProblem();
+        }
+
+        // Refactored function to continue after a break
+        function continueGame() {
+            gameState = 'PLAYING';
+            message = "Back to " + ZUBI_MATHS + "!";
+            generateProblem();
+        }
+
+        // --- Drawing Functions ---
+
+        function drawText(text, x, y, size, color) {
+            ctx.fillStyle = color;
+            ctx.font = `${size}px Arial`;
+            ctx.textAlign = 'center';
+            ctx.fillText(text, x, y);
+        }
+        
+        function drawButton(text) {
+            // Draw background
+            ctx.fillStyle = '#4CAF50';
+            ctx.fillRect(buttonX - buttonWidth / 2, buttonY - buttonHeight / 2, buttonWidth, buttonHeight);
+            
+            // Draw border
+            ctx.strokeStyle = '#388E3C';
+            ctx.lineWidth = 3;
+            ctx.strokeRect(buttonX - buttonWidth / 2, buttonY - buttonHeight / 2, buttonWidth, buttonHeight);
+
+            // Draw text
+            drawText(text, buttonX, buttonY + 5, 20, 'white');
+        }
+
+
+        function drawGame() {
+            // Clear canvas
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            let buttonText = "";
+            let showButton = false;
+
+            if (gameState === 'START' || gameState === 'GAME_OVER' || gameState === 'ADD_BREAK') {
+                // Hide the input box when not actively playing a problem
+                answerInput.style.display = 'none';
+            }
+
+            if (gameState === 'START') {
+                drawText(ZUBI_MATHS + " " + ZUBI_PLAYTIME + "!", canvas.width / 2, canvas.height / 2 - 50, 48, '#333');
+                drawText("Type answer in the box and press Enter or the button", canvas.width / 2, canvas.height / 2 + 20, 24, '#555');
+                buttonText = "Start " + ZUBI_GO;
+                showButton = true;
+            } else if (gameState === 'PLAYING') {
+                
+                // Timer Bar
+                const elapsed = Date.now() - currentProblem.startTime;
+                const remainingRatio = Math.max(0, currentProblem.timeLimit - elapsed) / currentProblem.timeLimit;
+                const barWidth = canvas.width * 0.8;
+                const currentBarWidth = barWidth * remainingRatio;
+                const barX = (canvas.width - barWidth) / 2;
+                
+                ctx.fillStyle = remainingRatio > 0.3 ? 'blue' : 'orange';
+                ctx.fillRect(barX, 20, currentBarWidth, 20); 
+                
+                // Score and Lives 
+                const textY = 70;
+                drawText("Score: " + score, 60, textY, 18, 'green');
+                drawText("Lives: " + lives, canvas.width - 60, textY, 18, 'red');
+                drawText(`Next Add Break in ${BREAK_INTERVAL - correctAnswersSinceBreak}`, canvas.width / 2, textY, 18, 'purple');
+
+                // Problem 
+                drawText(`${currentProblem.num1} + ${currentProblem.num2} = ?`, canvas.width / 2, canvas.height / 2 - 50, 64, '#000');
+
+                // Message
+                drawText(message, canvas.width / 2, canvas.height - 30, 20, '#555');
+                
+                // Show Go button only if there is input
+                if (answerInput.value.length > 0) {
+                    buttonText = ZUBI_GO + "!";
+                    showButton = true;
+                }
+
+            } else if (gameState === 'ADD_BREAK') {
+                // --- The "Add Break" Screen ---
+                ctx.fillStyle = '#ffcc00'; // Yellow background for break
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                drawText("--- " + ZUBI_WOW + " " + ZUBI_TIMER + " ADD Break! ---", canvas.width / 2, 100, 36, '#333');
+                drawText("Did you " + ZUBI_KNOW + " that " + ZUBI_TRIANGLES + " have 3 sides?", canvas.width / 2, canvas.height / 2 - 20, 24, '#006600');
+                drawText(ZUBI_CAN + " " + ZUBI_WE + " " + ZUBI_DO + " " + ZUBI_THAT + "?", canvas.width / 2, canvas.height / 2 + 30, 24, '#006600');
+                
+                buttonText = ZUBI_GO + " " + ZUBI_MATHS;
+                showButton = true;
+
+            } else if (gameState === 'GAME_OVER') {
+                drawText(ZUBI_STOP + "!", canvas.width / 2, canvas.height / 2 - 100, 72, 'red');
+                drawText("Final Score: " + score, canvas.width / 2, canvas.height / 2, 40, '#333');
+                
+                buttonText = ZUBI_GO + " Again";
+                showButton = true;
+            }
+            
+            if (showButton) {
+                drawButton(buttonText);
+            }
+        }
+
+        // --- Game Logic ---
+
+        function checkAnswer() {
+            // Get value directly from the HTML input field
+            const inputVal = answerInput.value;
+            const userAnswer = parseInt(inputVal, 10);
+            
+            if (inputVal.length === 0) {
+                // Ignore submission if input is empty
+                return;
+            }
+
+            isProblemActive = false; // Problem is solved or timed out
+            answerInput.value = ""; // Clear input immediately
+            
+            if (userAnswer === currentProblem.answer) {
+                score++;
+                correctAnswersSinceBreak++;
+                message = "Correct!";
+
+                if (correctAnswersSinceBreak >= BREAK_INTERVAL) {
+                    gameState = 'ADD_BREAK'; // Use the new state name
+                    correctAnswersSinceBreak = 0; // Reset counter
+                    return; // Don't generate a new problem yet
+                }
+
+            } else {
+                lives--;
+                message = "Wrong! Answer was " + currentProblem.answer;
+                correctAnswersSinceBreak = 0; // Reset break counter on mistake
+            }
+
+            if (lives <= 0) {
+                gameState = 'GAME_OVER';
+            } else {
+                // Wait a moment then generate a new problem
+                setTimeout(generateProblem, 1000);
+            }
+            drawGame(); // Redraw immediately after check
+        }
+
+        function updateGame() {
+            if (gameState === 'PLAYING' && isProblemActive) {
+                const elapsed = Date.now() - currentProblem.startTime;
+                if (elapsed > currentProblem.timeLimit) {
+                    lives--;
+                    message = "Time's up! Answer was " + currentProblem.answer;
+                    correctAnswersSinceBreak = 0; // Reset break counter on timeout
+                    if (lives <= 0) {
+                        gameState = 'GAME_OVER';
+                    } else {
+                        setTimeout(generateProblem, 1000);
+                    }
+                }
+            }
+        }
+
+        // --- Input and Click Handlers ---
+
+        // 1. Enter Key Handler on the text input
+        answerInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' || e.code === 'Enter' || e.code === 'NumpadEnter') {
+                e.preventDefault(); // Prevent default form submission if any
+                checkAnswer();
+            }
+            // Trigger drawGame on any input to update the on-screen Go button
+            setTimeout(drawGame, 0); 
+        });
+        
+        // 2. Click Handler for On-Screen Button
+        canvas.addEventListener('click', (e) => {
+            const rect = canvas.getBoundingClientRect();
+            const x = e.clientX - rect.left;
+            const y = e.clientY - rect.top;
+            
+            // Check if click is inside the button boundaries
+            if (
+                x >= buttonX - buttonWidth / 2 && 
+                x <= buttonX + buttonWidth / 2 &&
+                y >= buttonY - buttonHeight / 2 && 
+                y <= buttonY + buttonHeight / 2
+            ) {
+                if (gameState === 'START' || gameState === 'GAME_OVER') {
+                    startGame();
+                } else if (gameState === 'PLAYING') {
+                    // Button click submits answer
+                    checkAnswer();
+                } else if (gameState === 'ADD_BREAK') {
+                    continueGame();
+                }
+            }
+            drawGame(); 
+        });
+        
+        // 3. Global Keyboard Handler for Start/Continue/Game Over states (using Enter/Space)
+        window.addEventListener('keydown', (e) => {
+            const isEnterKey = (e.key === 'Enter' || e.code === 'Enter' || e.code === 'NumpadEnter');
+
+            if (gameState === 'START' || gameState === 'GAME_OVER') {
+                if (isEnterKey || e.code === 'Space') { 
+                    startGame();
+                }
+            } else if (gameState === 'ADD_BREAK') {
+                 if (isEnterKey || e.code === 'Space') { 
+                    continueGame();
+                }
+            }
+            drawGame(); 
+        });
+
+        // --- Game Loop ---
+
+        function gameLoop() {
+            updateGame();
+            drawGame();
+            requestAnimationFrame(gameLoop);
+        }
+
+        // Start the game loop
+        gameLoop();
+    </script>
+</body>
+</html>
+
+
+Now you have a dedicated, physical text box for input, and pressing **Enter** (on the keyboard) or clicking the **$50$ (Go)!** button (on screen) will both submit your answer. Enjoy the improved input experience! What's next for the game?
